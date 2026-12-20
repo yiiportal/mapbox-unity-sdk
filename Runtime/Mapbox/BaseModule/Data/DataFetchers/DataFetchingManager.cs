@@ -126,48 +126,56 @@ namespace Mapbox.BaseModule.Data.DataFetchers
 			while (!_isDestroying)
 			{
 				PurgeCancelledQueuedRequests();
-				while (!_isDestroying && _fetchQueue.Count > 0 &&
-				       _globalActiveRequests.Count < _activeRequestLimit)
-				{
-					// Only the head is maturity-checked. It is the highest-priority
-					// request, so issuing a lower-priority mature one ahead of it would
-					// defeat viewport-center prioritization; the delay is a short global
-					// debounce, so waiting for the head is the intended pacing.
-					var next = _fetchQueue.Peek();
-					if (Application.isPlaying &&
-					    !QueueTimeHasMatured(next.QueueTime, _requestDelay))
-					{
-						break;
-					}
-
-					var info = _fetchQueue.Dequeue();
-					if (info.Tile.CurrentTileState == TileState.Canceled)
-					{
-						NotifyCancelled(info);
-						continue;
-					}
-
-					_globalActiveRequests.Add(info);
-					FetchInitialized(info);
-					info.Tile.Initialize(
-						_fileSource,
-						(dataFetchingResult) =>
-						{
-							_globalActiveRequests.Remove(info);
-							if (dataFetchingResult.State == WebResponseResult.Cancelled)
-							{
-								_cancelledRequestCount++;
-							}
-							else
-							{
-								_completedRequestCount++;
-							}
-							info.Callback(dataFetchingResult);
-							FetchFinished?.Invoke(info);
-						});
-					yield return null;
-				}
+				DispatchQueuedRequests();
 				yield return null;
+			}
+		}
+
+		protected void DispatchQueuedRequests()
+		{
+			// FORK yiiportal: fill every free slot in one frame. Counted as well as slot-limited,
+			// because a request that completes synchronously frees its slot straight away.
+			int remainingThisFrame = _activeRequestLimit;
+			while (!_isDestroying && _fetchQueue.Count > 0 && remainingThisFrame > 0 &&
+			       _globalActiveRequests.Count < _activeRequestLimit)
+			{
+				// Only the head is maturity-checked. It is the highest-priority
+				// request, so issuing a lower-priority mature one ahead of it would
+				// defeat viewport-center prioritization; the delay is a short global
+				// debounce, so waiting for the head is the intended pacing.
+				var next = _fetchQueue.Peek();
+				if (Application.isPlaying &&
+				    !QueueTimeHasMatured(next.QueueTime, _requestDelay))
+				{
+					break;
+				}
+
+				var info = _fetchQueue.Dequeue();
+				if (info.Tile.CurrentTileState == TileState.Canceled)
+				{
+					NotifyCancelled(info);
+					continue;
+				}
+
+				remainingThisFrame--;
+				_globalActiveRequests.Add(info);
+				FetchInitialized(info);
+				info.Tile.Initialize(
+					_fileSource,
+					(dataFetchingResult) =>
+					{
+						_globalActiveRequests.Remove(info);
+						if (dataFetchingResult.State == WebResponseResult.Cancelled)
+						{
+							_cancelledRequestCount++;
+						}
+						else
+						{
+							_completedRequestCount++;
+						}
+						info.Callback(dataFetchingResult);
+						FetchFinished?.Invoke(info);
+					});
 			}
 		}
 
