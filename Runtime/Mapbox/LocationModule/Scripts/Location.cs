@@ -121,6 +121,17 @@ namespace Mapbox.LocationModule
 		public uint Sequence;
 
 		/// <summary>
+		/// True when the sender's device stopped moving and iOS dropped to significant-change
+		/// monitoring, so no further fix is coming until it moves again.
+		/// </summary>
+		public bool Settled;
+
+		/// <summary>
+		/// When the sender stopped moving (Unix seconds); zero unless <see cref="Settled"/>.
+		/// </summary>
+		public double SettledSince;
+
+		/// <summary>
 		/// Name of the location provider. GPS or network or 'Null' if not supported by the active location provider.
 		/// </summary>
 		public string Provider;
